@@ -99,9 +99,75 @@ def test_invoice_upload_review_list_detail_and_reports(
     assert summary["spend_by_month"][0]["month"] == date.today().strftime("%Y-%m")
     assert summary["flagged_count"] == 0
 
+    dashboard = client.get("/reports/kpis").json()
+    assert dashboard["kpis"] == {
+        "month_spend": "11.00",
+        "invoices_processed": 1,
+        "flagged_rate": 100.0,
+        "pending_reviews": 0,
+        "average_invoice_value": "11.00",
+    }
+    assert len(dashboard["monthly_spend"]) == 6
+    assert dashboard["top_vendors"] == [{"vendor": "Acme", "total": "11.00"}]
+    assert dashboard["flags_by_rule"] == [{"rule": "new_vendor", "count": 1}]
+    assert dashboard["recent_flagged_invoices"][0]["id"] == invoice_id
+
     export = client.get("/reports/export.csv")
     assert export.status_code == 200
     assert "A-100" in export.text
+
+
+def test_invoice_corrections_replace_fields_and_recalculate_flags(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(main, "extract_invoice", lambda image, mime: extracted_invoice())
+    upload = client.post(
+        "/invoices",
+        files={"file": ("invoice.jpg", b"\xff\xd8\xffimage", "image/jpeg")},
+    )
+    invoice_id = upload.json()["id"]
+    correction = {
+        "vendor": "Corrected Acme",
+        "invoice_number": "A-200",
+        "invoice_date": date.today().isoformat(),
+        "subtotal": "10",
+        "tax_amount": "0",
+        "total": "12",
+        "currency": "USD",
+        "line_items": [
+            {
+                "description": "Corrected widget",
+                "quantity": "2",
+                "unit_price": "5",
+                "line_total": "10",
+            }
+        ],
+    }
+
+    updated = client.put(f"/invoices/{invoice_id}", json=correction)
+
+    assert updated.status_code == 200
+    assert updated.json()["vendor"] == "Corrected Acme"
+    assert updated.json()["invoice_number"] == "A-200"
+    assert updated.json()["line_items"][0]["description"] == "Corrected widget"
+    assert {flag["rule"] for flag in updated.json()["flags"]} == {
+        "math_mismatch",
+        "new_vendor",
+    }
+
+    correction["total"] = "10"
+    corrected = client.put(f"/invoices/{invoice_id}", json=correction)
+
+    assert corrected.status_code == 200
+    assert [flag["rule"] for flag in corrected.json()["flags"]] == ["new_vendor"]
+
+    client.post(
+        f"/invoices/{invoice_id}/review",
+        json={"decision": "approve"},
+    )
+    rejected_update = client.put(f"/invoices/{invoice_id}", json=correction)
+
+    assert rejected_update.status_code == 409
 
 
 def test_upload_rejects_mismatched_file_signature(
@@ -166,3 +232,23 @@ def test_pdf_upload_uses_pdf_mime_type(client: TestClient, monkeypatch: pytest.M
 
     assert response.status_code == 201
     assert received_mime_types == ["application/pdf"]
+
+
+def test_uploaded_invoice_file_can_be_previewed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(main, "extract_invoice", lambda image, mime: extracted_invoice())
+    monkeypatch.setattr(main, "INVOICE_FILES_DIR", tmp_path / "invoice-files")
+    image = b"\xff\xd8\xffinvoice image"
+
+    upload = client.post(
+        "/invoices",
+        files={"file": ("invoice.jpg", image, "image/jpeg")},
+    )
+    invoice_id = upload.json()["id"]
+
+    preview = client.get(f"/invoices/{invoice_id}/file")
+
+    assert preview.status_code == 200
+    assert preview.content == image
+    assert preview.headers["content-type"] == "image/jpeg"

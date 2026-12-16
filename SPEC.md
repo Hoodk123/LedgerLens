@@ -3,10 +3,9 @@
 Turn paper invoices into structured digital records, flag anomalies, store them, and generate reports.
 
 ## Stack
-- Backend: Python, FastAPI, SQLAlchemy, SQLite (swap to Neon/Supabase Postgres at deploy)
+- Backend: Python, FastAPI, SQLAlchemy, SQLite
 - AI: Fireworks API (OpenAI-compatible), model GLM 5.3 Flash (backup: DeepSeek V4.1 Flash)
 - Frontend: simple HTML + vanilla JS or small React/Astro app, served by FastAPI or Netlify
-- Hosting: Hugging Face Space (Docker, port 7860)
 - Secrets: FIREWORKS_API_KEY in environment only. Never commit. `.env` in .gitignore.
 
 ## Folder structure
@@ -38,6 +37,7 @@ ledgerlens/
 - POST /invoices : upload image/PDF, extract, run anomaly rules, store, return result
 - GET /invoices : list, filter by status/vendor/date
 - GET /invoices/{id} : detail with line items and flags
+- PUT /invoices/{id} : correct extracted fields and line items while pending review; rerun anomaly rules
 - POST /invoices/{id}/review : body {decision: approve|reject, note}
 - GET /reports/summary : spend by vendor and month, flagged count
 - GET /reports/export.csv : CSV export
@@ -60,8 +60,8 @@ ledgerlens/
 
 ## Build order
 1. Day 1: project skeleton, upload endpoint, extractor working end to end, DB models.
-2. Day 2: anomaly rules with tests, review queue endpoints, basic UI (upload, list, review).
-3. Day 3: reports + CSV export, Dockerfile, deploy, README, demo.
+2. Day 2: anomaly rules with tests, review queue and correction endpoints, basic UI (upload, list, edit, review).
+3. Day 3: reports + CSV export, README, demo.
 
 ## Testing with public data
 Load a Kaggle transactions/invoice CSV directly into the DB via a script, inject a few known-bad rows (duplicate, wrong total), and confirm the rules catch them. Use only sample or synthetic invoice images, not real private ones.

@@ -6,6 +6,8 @@ build/
 dist/
 wheels/
 *.egg-info
+app/invoice_files/
+ledgerlens.db
 
 # Virtual environments
 .venv

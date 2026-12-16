@@ -7,10 +7,12 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from openai import OpenAIError
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -21,9 +23,11 @@ from app.anomalies import run_all_rules
 from app.db import Base, engine, get_db
 from app.extractor import ExtractionError, ExtractedInvoice, extract_invoice
 from app.models import Flag, Invoice, LineItem
+from app.reports import build_dashboard_report
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 INVOICE_NOT_FOUND = "Invoice not found."
+INVOICE_FILES_DIR = Path(__file__).parent / "invoice_files"
 ALLOWED_MIME_TYPES = {
 	".jpg": "image/jpeg",
 	".jpeg": "image/jpeg",
@@ -37,11 +41,36 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="LedgerLens", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def dashboard_page() -> FileResponse:
+	"""Serve the finance dashboard."""
+	return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 
 class ReviewRequest(BaseModel):
 	decision: Literal["approve", "reject"]
 	note: str | None = None
+
+
+class InvoiceLineItemUpdate(BaseModel):
+	description: str
+	quantity: Decimal
+	unit_price: Decimal
+	line_total: Decimal
+
+
+class InvoiceUpdate(BaseModel):
+	vendor: str | None
+	invoice_number: str | None
+	invoice_date: date | None
+	subtotal: Decimal | None
+	tax_amount: Decimal | None
+	total: Decimal | None
+	currency: str | None
+	line_items: list[InvoiceLineItemUpdate]
 
 
 async def read_validated_upload(file: UploadFile) -> tuple[bytes, str]:
@@ -146,6 +175,18 @@ def serialize_invoice(invoice: Invoice) -> dict[str, object]:
 	}
 
 
+def store_invoice_file(contents: bytes, filename: str) -> str:
+	"""Store the validated source file under a generated name."""
+	extension = Path(filename).suffix.casefold()
+	stored_name = f"{uuid4().hex}{extension}"
+	try:
+		INVOICE_FILES_DIR.mkdir(parents=True, exist_ok=True)
+		(INVOICE_FILES_DIR / stored_name).write_bytes(contents)
+	except OSError as error:
+		raise HTTPException(status_code=500, detail="Could not store the uploaded invoice file.") from error
+	return stored_name
+
+
 def load_invoice(db: Session, invoice_id: int) -> Invoice | None:
 	"""Load an invoice with its related records."""
 	statement = (
@@ -198,19 +239,44 @@ async def upload_invoice(
 		extracted = await run_in_threadpool(extract_invoice, contents, mime_type)
 	except ExtractionError as error:
 		invoice, failure_flag = build_failed_extraction_invoice(error)
-		invoice.file_path = file.filename
 		failure_flag.invoice = invoice
-		db.add(failure_flag)
-		return serialize_invoice(save_invoice(db, invoice, history))
 	except OpenAIError as error:
 		raise HTTPException(
 			status_code=502,
 			detail="The invoice extraction service is unavailable.",
 		) from error
+	else:
+		invoice = build_invoice(extracted)
 
-	invoice = build_invoice(extracted)
-	invoice.file_path = file.filename
-	return serialize_invoice(save_invoice(db, invoice, history))
+	invoice.file_path = store_invoice_file(contents, file.filename or "invoice")
+	try:
+		return serialize_invoice(save_invoice(db, invoice, history))
+	except HTTPException:
+		(INVOICE_FILES_DIR / invoice.file_path).unlink(missing_ok=True)
+		raise
+
+
+@app.get(
+	"/invoices/{invoice_id}/file",
+	responses={404: {"description": "Invoice source file not found."}},
+)
+def get_invoice_file(
+	invoice_id: int,
+	db: Annotated[Session, Depends(get_db)],
+) -> FileResponse:
+	"""Return a stored invoice source for in-browser preview."""
+	invoice = load_invoice(db, invoice_id)
+	if invoice is None or not invoice.file_path:
+		raise HTTPException(status_code=404, detail="Invoice source file not found.")
+
+	file_name = Path(invoice.file_path)
+	file_path = INVOICE_FILES_DIR / file_name.name
+	if file_name.name != invoice.file_path or not file_path.is_file():
+		raise HTTPException(status_code=404, detail="Invoice source file not found.")
+	media_type = ALLOWED_MIME_TYPES.get(file_path.suffix.casefold())
+	if media_type is None:
+		raise HTTPException(status_code=404, detail="Invoice source file not found.")
+	return FileResponse(file_path, media_type=media_type)
 
 
 @app.get("/invoices")
@@ -250,6 +316,63 @@ def get_invoice(
 	if invoice is None:
 		raise HTTPException(status_code=404, detail=INVOICE_NOT_FOUND)
 	return serialize_invoice(invoice)
+
+
+@app.put(
+	"/invoices/{invoice_id}",
+	responses={
+		404: {"description": "Invoice not found."},
+		409: {"description": "Only pending invoices can be edited."},
+		500: {"description": "The invoice corrections could not be saved."},
+	},
+)
+def update_invoice(
+	invoice_id: int,
+	correction: InvoiceUpdate,
+	db: Annotated[Session, Depends(get_db)],
+) -> dict[str, object]:
+	"""Update extracted invoice fields and recalculate anomaly flags."""
+	invoice = load_invoice(db, invoice_id)
+	if invoice is None:
+		raise HTTPException(status_code=404, detail=INVOICE_NOT_FOUND)
+	if invoice.status != "pending_review":
+		raise HTTPException(status_code=409, detail="Only pending invoices can be edited.")
+
+	invoice.vendor = correction.vendor
+	invoice.invoice_number = correction.invoice_number
+	invoice.invoice_date = correction.invoice_date
+	invoice.subtotal = correction.subtotal
+	invoice.tax_amount = correction.tax_amount
+	invoice.total = correction.total
+	invoice.currency = correction.currency
+	invoice.line_items = [
+		LineItem(
+			description=item.description,
+			quantity=item.quantity,
+			unit_price=item.unit_price,
+			line_total=item.line_total,
+		)
+		for item in correction.line_items
+	]
+	invoice.flags.clear()
+	history = list(
+		db.scalars(select(Invoice).where(Invoice.id != invoice_id)).all()
+	)
+	try:
+		db.flush()
+		db.add_all(run_all_rules(invoice, history))
+		db.commit()
+	except SQLAlchemyError as error:
+		db.rollback()
+		raise HTTPException(
+			status_code=500,
+			detail="Could not save the invoice corrections.",
+		) from error
+
+	updated_invoice = load_invoice(db, invoice_id)
+	if updated_invoice is None:
+		raise HTTPException(status_code=404, detail=INVOICE_NOT_FOUND)
+	return serialize_invoice(updated_invoice)
 
 
 @app.post(
@@ -309,6 +432,12 @@ def report_summary(db: Annotated[Session, Depends(get_db)]) -> dict[str, object]
 		],
 		"flagged_count": flagged_count,
 	}
+
+
+@app.get("/reports/kpis")
+def report_kpis(db: Annotated[Session, Depends(get_db)]) -> dict[str, object]:
+	"""Return dashboard KPIs, chart series, and recent flagged invoices."""
+	return build_dashboard_report(db)
 
 
 @app.get("/reports/export.csv")
