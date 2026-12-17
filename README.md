@@ -1,0 +1,51 @@
+# LedgerLens
+
+LedgerLens turns invoice images and PDFs into structured records, checks them for anomalies, and gives finance teams a clear review and reporting workflow.
+
+## What it does
+
+- Extracts vendor, invoice number, date, line items, tax, subtotal, total, and currency with AI.
+- Flags duplicates, math errors, unusual amounts, new vendors, date problems, and missing fields.
+- Lets reviewers correct extracted data, approve or reject invoices, and add notes.
+- Shows monthly spend, vendor spend, invoice status, and anomaly trends.
+- Exports report data as CSV.
+
+## How it was built
+
+The project uses one small stack:
+
+- Python and FastAPI for the API
+- SQLite and SQLAlchemy for storage
+- HTML, CSS, and vanilla JavaScript for the interface
+- Fireworks AI for image and PDF data extraction
+- Pytest for focused backend tests
+
+The work follows a simple pipeline: validate the upload, extract fields, save the record, run anomaly rules, and send uncertain results to a review queue. Human review remains the final decision.
+
+## Business value
+
+LedgerLens reduces manual invoice entry and review time, creates a consistent audit trail, and helps catch possible duplicate charges or bookkeeping errors early. It gives small finance teams a faster path from received invoice to approved record.
+
+## AI role
+
+AI reads invoice documents and converts unstructured information into structured JSON. It handles the repetitive extraction work. Rule-based checks then verify totals and compare activity with invoice history. AI and rules work together, while human reviewers confirm uncertain or flagged items.
+
+## Run locally
+
+Python 3.12 or newer is required.
+
+```bash
+uv sync
+set FIREWORKS_API_KEY=your_api_key
+uv run uvicorn app.main:app --reload
+```
+
+Open `http://127.0.0.1:8000`.
+
+SQLite data is stored in `ledgerlens.db`. Uploaded files are stored in `app/invoice_files`.
+
+## Test
+
+```bash
+uv run pytest
+```
