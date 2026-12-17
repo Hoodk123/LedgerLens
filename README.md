@@ -49,3 +49,11 @@ SQLite data is stored in `ledgerlens.db`. Uploaded files are stored in `app/invo
 ```bash
 uv run pytest
 ```
+
+## Deploy on Render
+
+Use the repository's `render.yaml` with Render Blueprints.
+
+When Render asks for environment variables, add `FIREWORKS_API_KEY` in the LedgerLens service under **Environment**. Enter the Fireworks API key as the value. Never add it to Git, `render.yaml`, or source files.
+
+The deployment stores SQLite data and uploaded invoices on the `/var/data` Render disk.
