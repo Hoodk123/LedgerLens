@@ -20,6 +20,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
 from app.anomalies import run_all_rules
+from app.config import INVOICE_FILES_DIR
 from app.db import Base, engine, get_db
 from app.extractor import ExtractionError, ExtractedInvoice, extract_invoice
 from app.models import Flag, Invoice, LineItem
@@ -27,7 +28,6 @@ from app.reports import build_dashboard_report
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 INVOICE_NOT_FOUND = "Invoice not found."
-INVOICE_FILES_DIR = Path(__file__).parent / "invoice_files"
 ALLOWED_MIME_TYPES = {
 	".jpg": "image/jpeg",
 	".jpeg": "image/jpeg",
