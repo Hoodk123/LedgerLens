@@ -10,10 +10,4 @@ services:
       - key: FIREWORKS_MODEL
         value: accounts/fireworks/models/glm-5p3-flash
       - key: DATABASE_URL
-        value: sqlite:////var/data/ledgerlens.db
-      - key: INVOICE_FILES_DIR
-        value: /var/data/invoice_files
-    disk:
-      name: ledgerlens-data
-      mountPath: /var/data
-      sizeGB: 1
+        value: sqlite:////tmp/ledgerlens.db

@@ -56,4 +56,4 @@ Use the repository's `render.yaml` with Render Blueprints.
 
 When Render asks for environment variables, add `FIREWORKS_API_KEY` in the LedgerLens service under **Environment**. Enter the Fireworks API key as the value. Never add it to Git, `render.yaml`, or source files.
 
-The deployment stores SQLite data and uploaded invoices on the `/var/data` Render disk.
+The free-tier deployment uses temporary storage in `/tmp`. Data and uploaded invoices reset when Render redeploys or restarts the service.
