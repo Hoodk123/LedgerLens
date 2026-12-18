@@ -1,5 +1,6 @@
 import base64
 import json
+import pymupdf
 from datetime import date as Date
 from decimal import Decimal
 from typing import Any
@@ -67,7 +68,11 @@ def call_model(messages: list[dict[str, Any]]) -> str:
 	if not FIREWORKS_API_KEY:
 		raise ExtractionError("FIREWORKS_API_KEY is not set in the environment.")
 
-	client = OpenAI(api_key=FIREWORKS_API_KEY, base_url=FIREWORKS_BASE_URL)
+	client = OpenAI(
+		api_key=FIREWORKS_API_KEY,
+		base_url=FIREWORKS_BASE_URL,
+		timeout=30.0,
+	)
 	response = client.chat.completions.create(
 		model=FIREWORKS_MODEL,
 		messages=messages,
@@ -95,6 +100,16 @@ def parse_response(response_text: str) -> ExtractedInvoice:
 
 def extract_invoice(image_bytes: bytes, mime_type: str = "image/jpeg") -> ExtractedInvoice:
 	"""Extract an invoice, retrying once if the model response is invalid."""
+	if mime_type == "application/pdf":
+		try:
+			document = pymupdf.open(stream=image_bytes, filetype="pdf")
+			if document.page_count < 1:
+				raise ExtractionError("The PDF has no pages.")
+			pixmap = document.load_page(0).get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
+			image_bytes = pixmap.tobytes("png")
+			mime_type = "image/png"
+		except pymupdf.FileDataError as error:
+			raise ExtractionError("The PDF could not be opened.") from error
 	messages = build_messages(image_bytes, mime_type)
 	for attempt in range(2):
 		response_text = call_model(messages)

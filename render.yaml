@@ -9,5 +9,9 @@ services:
         sync: false
       - key: FIREWORKS_MODEL
         value: accounts/fireworks/models/glm-5p3-flash
+      - key: SENTRY_DSN
+        value: https://7eb92c1886f1c44ab2190930300a14ad@o4510965465612288.ingest.de.sentry.io/4511181295583312
+      - key: SENTRY_ENVIRONMENT
+        value: production
       - key: DATABASE_URL
         value: sqlite:////tmp/ledgerlens.db

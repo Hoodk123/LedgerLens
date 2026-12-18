@@ -1,5 +1,6 @@
 import base64
 
+import pymupdf
 import pytest
 
 from app import extractor
@@ -60,3 +61,24 @@ def test_extract_invoice_raises_after_second_invalid_response(
         extractor.extract_invoice(b"image")
 
     assert calls == 2
+
+
+def test_extract_invoice_converts_pdf_to_first_page_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdf = pymupdf.open()
+    pdf.new_page(width=200, height=200)
+    pdf_bytes = pdf.tobytes()
+    pdf.close()
+    mime_types: list[str] = []
+
+    def fake_call_model(messages: list[dict[str, object]]) -> str:
+        mime_types.append(messages[0]["content"][1]["image_url"]["url"].split(";")[0][5:])
+        return VALID_RESPONSE
+
+    monkeypatch.setattr(extractor, "call_model", fake_call_model)
+
+    invoice = extractor.extract_invoice(pdf_bytes, "application/pdf")
+
+    assert invoice.vendor == "Acme"
+    assert mime_types == ["image/png"]

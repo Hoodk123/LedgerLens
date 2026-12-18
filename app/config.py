@@ -9,3 +9,5 @@ DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./ledgerlens.db")
 INVOICE_FILES_DIR: Path = Path(
 	os.getenv("INVOICE_FILES_DIR", str(Path(__file__).parent / "invoice_files"))
 )
+SENTRY_DSN: str | None = os.getenv("SENTRY_DSN")
+SENTRY_ENVIRONMENT: str = os.getenv("SENTRY_ENVIRONMENT", "production")

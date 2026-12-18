@@ -1,5 +1,6 @@
 import csv
 import io
+import sentry_sdk
 from collections import defaultdict
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -20,11 +21,17 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
 from app.anomalies import run_all_rules
-from app.config import INVOICE_FILES_DIR
+from app.config import INVOICE_FILES_DIR, SENTRY_DSN, SENTRY_ENVIRONMENT
 from app.db import Base, engine, get_db
 from app.extractor import ExtractionError, ExtractedInvoice, extract_invoice
 from app.models import Flag, Invoice, LineItem
 from app.reports import build_dashboard_report
+
+sentry_sdk.init(
+	dsn=SENTRY_DSN,
+	environment=SENTRY_ENVIRONMENT,
+	traces_sample_rate=0.1,
+)
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 INVOICE_NOT_FOUND = "Invoice not found."
@@ -238,9 +245,14 @@ async def upload_invoice(
 	try:
 		extracted = await run_in_threadpool(extract_invoice, contents, mime_type)
 	except ExtractionError as error:
+		sentry_sdk.capture_message(
+			f"Invoice extraction failed: {error}",
+			level="warning",
+		)
 		invoice, failure_flag = build_failed_extraction_invoice(error)
 		failure_flag.invoice = invoice
 	except OpenAIError as error:
+		sentry_sdk.capture_exception(error)
 		raise HTTPException(
 			status_code=502,
 			detail="The invoice extraction service is unavailable.",
