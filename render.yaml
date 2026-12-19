@@ -10,7 +10,7 @@ services:
       - key: FIREWORKS_MODEL
         value: accounts/fireworks/models/glm-5p3-flash
       - key: SENTRY_DSN
-        value: https://7eb92c1886f1c44ab2190930300a14ad@o4510965465612288.ingest.de.sentry.io/4511181295583312
+        value: https://7a3097842f5d68555382cc5ab2b8297b@o4510965465612288.ingest.de.sentry.io/4512623876702288
       - key: SENTRY_ENVIRONMENT
         value: production
       - key: DATABASE_URL
