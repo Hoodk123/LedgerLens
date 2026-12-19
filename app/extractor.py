@@ -39,6 +39,14 @@ class ExtractionError(RuntimeError):
 	"""Raised when invoice extraction cannot return validated data."""
 
 
+class UnreadableDocumentError(ExtractionError):
+	"""Raised when the uploaded document itself is damaged or empty (a user problem)."""
+
+
+class ExtractionUnavailableError(ExtractionError):
+	"""Raised when the extraction service is misconfigured (our problem, not the user's)."""
+
+
 def build_messages(image_bytes: bytes, mime_type: str = "image/jpeg") -> list[dict[str, Any]]:
 	"""Build the JSON-only invoice extraction request for an image."""
 	if not image_bytes:
@@ -66,7 +74,7 @@ def build_messages(image_bytes: bytes, mime_type: str = "image/jpeg") -> list[di
 def call_model(messages: list[dict[str, Any]]) -> str:
 	"""Call the Fireworks chat completions endpoint and return its text response."""
 	if not FIREWORKS_API_KEY:
-		raise ExtractionError("FIREWORKS_API_KEY is not set in the environment.")
+		raise ExtractionUnavailableError("FIREWORKS_API_KEY is not set in the environment.")
 
 	client = OpenAI(
 		api_key=FIREWORKS_API_KEY,
@@ -104,12 +112,12 @@ def extract_invoice(image_bytes: bytes, mime_type: str = "image/jpeg") -> Extrac
 		try:
 			document = pymupdf.open(stream=image_bytes, filetype="pdf")
 			if document.page_count < 1:
-				raise ExtractionError("The PDF has no pages.")
+				raise UnreadableDocumentError("The PDF has no pages.")
 			pixmap = document.load_page(0).get_pixmap(matrix=pymupdf.Matrix(2, 2), alpha=False)
 			image_bytes = pixmap.tobytes("png")
 			mime_type = "image/png"
-		except pymupdf.FileDataError as error:
-			raise ExtractionError("The PDF could not be opened.") from error
+		except (pymupdf.FileDataError, pymupdf.EmptyFileError) as error:
+			raise UnreadableDocumentError("The PDF could not be opened.") from error
 	messages = build_messages(image_bytes, mime_type)
 	for attempt in range(2):
 		response_text = call_model(messages)

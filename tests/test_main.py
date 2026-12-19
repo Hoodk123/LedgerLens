@@ -252,3 +252,62 @@ def test_uploaded_invoice_file_can_be_previewed(
     assert preview.status_code == 200
     assert preview.content == image
     assert preview.headers["content-type"] == "image/jpeg"
+
+def test_damaged_pdf_is_rejected_without_saving_or_reporting(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reported: list[object] = []
+    monkeypatch.setattr(main.sentry_sdk, "capture_exception", reported.append)
+    monkeypatch.setattr(main.sentry_sdk, "capture_message", reported.append)
+
+    response = client.post(
+        "/invoices",
+        files={"file": ("broken.pdf", b"%PDF-garbage", "application/pdf")},
+    )
+
+    assert response.status_code == 422
+    assert "could not be opened" in response.json()["detail"]
+    assert client.get("/invoices").json() == []
+    assert reported == []
+
+
+def test_missing_extraction_config_returns_503_and_reports(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reported: list[object] = []
+    monkeypatch.setattr(main.sentry_sdk, "capture_exception", reported.append)
+
+    def unavailable(image: bytes, mime: str) -> None:
+        raise main.ExtractionUnavailableError("FIREWORKS_API_KEY is not set in the environment.")
+
+    monkeypatch.setattr(main, "extract_invoice", unavailable)
+
+    response = client.post(
+        "/invoices",
+        files={"file": ("invoice.jpg", b"\xff\xd8\xffimage", "image/jpeg")},
+    )
+
+    assert response.status_code == 503
+    assert client.get("/invoices").json() == []
+    assert len(reported) == 1
+
+
+def test_invalid_model_output_is_saved_for_review_and_reported_with_traceback(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reported: list[BaseException] = []
+    monkeypatch.setattr(main.sentry_sdk, "capture_exception", reported.append)
+
+    def invalid(image: bytes, mime: str) -> None:
+        raise main.ExtractionError("Fireworks returned invalid invoice JSON after one retry.")
+
+    monkeypatch.setattr(main, "extract_invoice", invalid)
+
+    response = client.post(
+        "/invoices",
+        files={"file": ("invoice.jpg", b"\xff\xd8\xffimage", "image/jpeg")},
+    )
+
+    assert response.status_code == 201
+    assert "extraction_failed" in {flag["rule"] for flag in response.json()["flags"]}
+    assert len(reported) == 1 and isinstance(reported[0], main.ExtractionError)

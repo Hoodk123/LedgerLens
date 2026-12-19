@@ -23,7 +23,13 @@ from sqlalchemy.orm import Session, selectinload
 from app.anomalies import run_all_rules
 from app.config import INVOICE_FILES_DIR, SENTRY_DSN, SENTRY_ENVIRONMENT
 from app.db import Base, engine, get_db
-from app.extractor import ExtractionError, ExtractedInvoice, extract_invoice
+from app.extractor import (
+	ExtractedInvoice,
+	ExtractionError,
+	ExtractionUnavailableError,
+	UnreadableDocumentError,
+	extract_invoice,
+)
 from app.models import Flag, Invoice, LineItem
 from app.reports import build_dashboard_report
 
@@ -227,8 +233,10 @@ def save_invoice(db: Session, invoice: Invoice, history: list[Invoice]) -> Invoi
 		400: {"description": "The uploaded file is empty."},
 		413: {"description": "The uploaded file exceeds the 5 MB limit."},
 		415: {"description": "The file type is unsupported or its contents do not match."},
+		422: {"description": "The document is damaged or unreadable."},
 		500: {"description": "The invoice could not be saved."},
 		502: {"description": "The invoice extraction service is unavailable."},
+		503: {"description": "Invoice extraction is not configured."},
 	},
 )
 async def upload_invoice(
@@ -244,11 +252,23 @@ async def upload_invoice(
 	history = list(db.scalars(select(Invoice)).all())
 	try:
 		extracted = await run_in_threadpool(extract_invoice, contents, mime_type)
+	except UnreadableDocumentError as error:
+		# The customer's file is damaged: tell them, don't store it, and keep it out of Sentry.
+		raise HTTPException(
+			status_code=422,
+			detail=f"{error} Please re-scan or re-export the document and upload it again.",
+		) from error
+	except ExtractionUnavailableError as error:
+		sentry_sdk.capture_exception(error)
+		raise HTTPException(
+			status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+			detail="Invoice extraction is temporarily unavailable. Please try again later.",
+		) from error
 	except ExtractionError as error:
-		sentry_sdk.capture_message(
-			f"Invoice extraction failed: {error}",
-			level="warning",
-		)
+		# The AI returned unusable data: keep the invoice for manual review and report it.
+		with sentry_sdk.new_scope() as scope:
+			scope.set_level("warning")
+			sentry_sdk.capture_exception(error)
 		invoice, failure_flag = build_failed_extraction_invoice(error)
 		failure_flag.invoice = invoice
 	except OpenAIError as error:
