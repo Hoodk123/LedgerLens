@@ -306,7 +306,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pymupdf", specifier = ">=1.26.0" },
     { name = "python-multipart", specifier = ">=0.0.33" },
-    { name = "sentry-sdk", extras = ["fastapi"], specifier = ">=2.45.0" },
+    { name = "sentry-sdk", specifier = ">=2.45.0" },
     { name = "sqlalchemy", specifier = ">=2.1.8" },
     { name = "uvicorn", specifier = ">=0.54.0" },
 ]
