@@ -61,7 +61,7 @@ def test_invoice_upload_review_list_detail_and_reports(
     monkeypatch.setattr(main, "extract_invoice", lambda image, mime: extracted_invoice())
 
     upload_response = client.post(
-        "/invoices",
+        "/api/invoices",
         files={"file": ("invoice.jpg", b"\xff\xd8\xffimage", "image/jpeg")},
     )
 
@@ -73,7 +73,7 @@ def test_invoice_upload_review_list_detail_and_reports(
 
     invoice_id = created["id"]
     filtered = client.get(
-        "/invoices",
+        "/api/invoices",
         params={
             "status": "pending_review",
             "vendor": "acme",
@@ -83,23 +83,23 @@ def test_invoice_upload_review_list_detail_and_reports(
     )
     assert [invoice["id"] for invoice in filtered.json()] == [invoice_id]
 
-    detail = client.get(f"/invoices/{invoice_id}")
+    detail = client.get(f"/api/invoices/{invoice_id}")
     assert detail.json()["line_items"][0]["description"] == "Widget"
 
     review = client.post(
-        f"/invoices/{invoice_id}/review",
+        f"/api/invoices/{invoice_id}/review",
         json={"decision": "approve", "note": "Verified"},
     )
     assert review.json()["status"] == "approved"
     assert review.json()["flags"][0]["reviewer_note"] == "Verified"
 
-    summary = client.get("/reports/summary").json()
+    summary = client.get("/api/reports/summary").json()
     assert summary["spend_by_vendor"][0]["vendor"] == "Acme"
     assert Decimal(summary["spend_by_vendor"][0]["total"]) == Decimal("11.00")
     assert summary["spend_by_month"][0]["month"] == date.today().strftime("%Y-%m")
     assert summary["flagged_count"] == 0
 
-    dashboard = client.get("/reports/kpis").json()
+    dashboard = client.get("/api/reports/kpis").json()
     assert dashboard["kpis"] == {
         "month_spend": "11.00",
         "invoices_processed": 1,
@@ -112,7 +112,7 @@ def test_invoice_upload_review_list_detail_and_reports(
     assert dashboard["flags_by_rule"] == [{"rule": "new_vendor", "count": 1}]
     assert dashboard["recent_flagged_invoices"][0]["id"] == invoice_id
 
-    export = client.get("/reports/export.csv")
+    export = client.get("/api/reports/export.csv")
     assert export.status_code == 200
     assert "A-100" in export.text
 
@@ -122,7 +122,7 @@ def test_invoice_corrections_replace_fields_and_recalculate_flags(
 ) -> None:
     monkeypatch.setattr(main, "extract_invoice", lambda image, mime: extracted_invoice())
     upload = client.post(
-        "/invoices",
+        "/api/invoices",
         files={"file": ("invoice.jpg", b"\xff\xd8\xffimage", "image/jpeg")},
     )
     invoice_id = upload.json()["id"]
@@ -144,7 +144,7 @@ def test_invoice_corrections_replace_fields_and_recalculate_flags(
         ],
     }
 
-    updated = client.put(f"/invoices/{invoice_id}", json=correction)
+    updated = client.put(f"/api/invoices/{invoice_id}", json=correction)
 
     assert updated.status_code == 200
     assert updated.json()["vendor"] == "Corrected Acme"
@@ -156,16 +156,16 @@ def test_invoice_corrections_replace_fields_and_recalculate_flags(
     }
 
     correction["total"] = "10"
-    corrected = client.put(f"/invoices/{invoice_id}", json=correction)
+    corrected = client.put(f"/api/invoices/{invoice_id}", json=correction)
 
     assert corrected.status_code == 200
     assert [flag["rule"] for flag in corrected.json()["flags"]] == ["new_vendor"]
 
     client.post(
-        f"/invoices/{invoice_id}/review",
+        f"/api/invoices/{invoice_id}/review",
         json={"decision": "approve"},
     )
-    rejected_update = client.put(f"/invoices/{invoice_id}", json=correction)
+    rejected_update = client.put(f"/api/invoices/{invoice_id}", json=correction)
 
     assert rejected_update.status_code == 409
 
@@ -179,7 +179,7 @@ def test_upload_rejects_mismatched_file_signature(
     monkeypatch.setattr(main, "extract_invoice", fail_if_called)
 
     response = client.post(
-        "/invoices",
+        "/api/invoices",
         files={"file": ("invoice.jpg", b"not a jpeg", "image/jpeg")},
     )
 
@@ -195,7 +195,7 @@ def test_failed_extraction_is_saved_for_manual_review(
     monkeypatch.setattr(main, "extract_invoice", fail_extraction)
 
     response = client.post(
-        "/invoices",
+        "/api/invoices",
         files={"file": ("invoice.png", b"\x89PNG\r\n\x1a\nimage", "image/png")},
     )
 
@@ -209,7 +209,7 @@ def test_upload_rejects_file_over_five_megabytes(client: TestClient) -> None:
     oversized_file = b"\xff\xd8\xff" + b"x" * (5 * 1024 * 1024)
 
     response = client.post(
-        "/invoices",
+        "/api/invoices",
         files={"file": ("invoice.jpg", oversized_file, "image/jpeg")},
     )
 
@@ -226,7 +226,7 @@ def test_pdf_upload_uses_pdf_mime_type(client: TestClient, monkeypatch: pytest.M
     monkeypatch.setattr(main, "extract_invoice", fake_extract)
 
     response = client.post(
-        "/invoices",
+        "/api/invoices",
         files={"file": ("invoice.pdf", b"%PDF-1.7 data", "application/pdf")},
     )
 
@@ -242,12 +242,12 @@ def test_uploaded_invoice_file_can_be_previewed(
     image = b"\xff\xd8\xffinvoice image"
 
     upload = client.post(
-        "/invoices",
+        "/api/invoices",
         files={"file": ("invoice.jpg", image, "image/jpeg")},
     )
     invoice_id = upload.json()["id"]
 
-    preview = client.get(f"/invoices/{invoice_id}/file")
+    preview = client.get(f"/api/invoices/{invoice_id}/file")
 
     assert preview.status_code == 200
     assert preview.content == image
@@ -261,13 +261,13 @@ def test_damaged_pdf_is_rejected_without_saving_or_reporting(
     monkeypatch.setattr(main.sentry_sdk, "capture_message", reported.append)
 
     response = client.post(
-        "/invoices",
+        "/api/invoices",
         files={"file": ("broken.pdf", b"%PDF-garbage", "application/pdf")},
     )
 
     assert response.status_code == 422
     assert "could not be opened" in response.json()["detail"]
-    assert client.get("/invoices").json() == []
+    assert client.get("/api/invoices").json() == []
     assert reported == []
 
 
@@ -283,12 +283,12 @@ def test_missing_extraction_config_returns_503_and_reports(
     monkeypatch.setattr(main, "extract_invoice", unavailable)
 
     response = client.post(
-        "/invoices",
+        "/api/invoices",
         files={"file": ("invoice.jpg", b"\xff\xd8\xffimage", "image/jpeg")},
     )
 
     assert response.status_code == 503
-    assert client.get("/invoices").json() == []
+    assert client.get("/api/invoices").json() == []
     assert len(reported) == 1
 
 
@@ -304,10 +304,31 @@ def test_invalid_model_output_is_saved_for_review_and_reported_with_traceback(
     monkeypatch.setattr(main, "extract_invoice", invalid)
 
     response = client.post(
-        "/invoices",
+        "/api/invoices",
         files={"file": ("invoice.jpg", b"\xff\xd8\xffimage", "image/jpeg")},
     )
 
     assert response.status_code == 201
     assert "extraction_failed" in {flag["rule"] for flag in response.json()["flags"]}
     assert len(reported) == 1 and isinstance(reported[0], main.ExtractionError)
+
+
+def test_api_routes_publish_typed_response_schemas(client: TestClient) -> None:
+    schema = client.get("/openapi.json").json()
+    json_routes = {
+        ("post", "/api/invoices"): "InvoiceOut",
+        ("get", "/api/invoices/{invoice_id}"): "InvoiceOut",
+        ("put", "/api/invoices/{invoice_id}"): "InvoiceOut",
+        ("post", "/api/invoices/{invoice_id}/review"): "InvoiceOut",
+        ("get", "/api/reports/summary"): "ReportSummary",
+        ("get", "/api/reports/kpis"): "DashboardReport",
+    }
+    for (method, path), model in json_routes.items():
+        operation = schema["paths"][path][method]
+        success = operation["responses"].get("200") or operation["responses"]["201"]
+        ref = success["content"]["application/json"]["schema"]["$ref"]
+        assert ref.endswith(f"/{model}"), (method, path, ref)
+
+    list_schema = schema["paths"]["/api/invoices"]["get"]["responses"]["200"]
+    assert list_schema["content"]["application/json"]["schema"]["items"]["$ref"].endswith("/InvoiceOut")
+    assert all(path.startswith("/api/") for path in schema["paths"])

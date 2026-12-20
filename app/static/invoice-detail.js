@@ -151,7 +151,7 @@ async function saveInvoiceCorrections(event) {
 	document.querySelector("#add-invoice-line-item").disabled = true;
 	feedback.hidden = true;
 	try {
-		const response = await fetch(`/invoices/${currentInvoice.id}`, {
+		const response = await fetch(`/api/invoices/${currentInvoice.id}`, {
 			method: "PUT",
 			headers: { "Content-Type": "application/json", Accept: "application/json" },
 			body: JSON.stringify(correction),
@@ -196,7 +196,7 @@ function renderInvoiceDocument(invoice) {
 		viewer.innerHTML = '<div class="document-placeholder">No source document is available for this invoice.</div>';
 		return;
 	}
-	const fileUrl = `/invoices/${invoice.id}/file`;
+	const fileUrl = `/api/invoices/${invoice.id}/file`;
 	if (/\.pdf$/i.test(filename)) {
 		viewer.innerHTML = `<iframe class="document-preview" src="${fileUrl}" title="Invoice PDF preview"></iframe>`;
 	} else if (/\.(jpe?g|png)$/i.test(filename)) {
@@ -219,7 +219,7 @@ async function loadInvoiceDetail(invoiceId) {
 	document.querySelector(".detail-line-items").innerHTML = '<tr><td class="table-message" colspan="4">Loading line items…</td></tr>';
 	document.querySelector(".document-viewer").innerHTML = '<div class="document-placeholder">Loading invoice…</div>';
 	try {
-		const response = await fetch(`/invoices/${invoiceId}`, { headers: { Accept: "application/json" } });
+		const response = await fetch(`/api/invoices/${invoiceId}`, { headers: { Accept: "application/json" } });
 		if (!response.ok) throw new Error(await detailResponseError(response));
 		const invoice = await response.json();
 		if (requestId !== detailRequestId) return;

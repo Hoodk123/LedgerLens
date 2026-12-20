@@ -111,7 +111,7 @@ async function loadInvoicesPage() {
 	const body = document.querySelector("#invoice-rows");
 	body.innerHTML = Array.from({ length: 4 }, () => '<tr class="loading-row"><td colspan="6"><span class="row-skeleton"></span></td></tr>').join("");
 	try {
-		const response = await fetch("/invoices", { headers: { Accept: "application/json" } });
+		const response = await fetch("/api/invoices", { headers: { Accept: "application/json" } });
 		if (!response.ok) throw new Error(await responseError(response));
 		invoices = await response.json();
 		updateInvoiceCount(invoices.length);
@@ -151,7 +151,7 @@ function uploadInvoice(file) {
 	setUploadProgress(0, "Uploading invoice…");
 
 	const request = new XMLHttpRequest();
-	request.open("POST", "/invoices");
+	request.open("POST", "/api/invoices");
 	request.setRequestHeader("Accept", "application/json");
 	request.upload.addEventListener("progress", (event) => {
 		if (!event.lengthComputable) return;
