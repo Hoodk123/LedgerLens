@@ -1,0 +1,9 @@
+.git
+.venv
+.claude
+**/__pycache__
+.pytest_cache
+ledgerlens.db
+app/invoice_files
+frontend/node_modules
+frontend/dist

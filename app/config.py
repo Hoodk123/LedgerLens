@@ -11,3 +11,9 @@ INVOICE_FILES_DIR: Path = Path(
 )
 SENTRY_DSN: str | None = os.getenv("SENTRY_DSN")
 SENTRY_ENVIRONMENT: str = os.getenv("SENTRY_ENVIRONMENT", "production")
+FRONTEND_DIST_DIR: Path = Path(
+	os.getenv(
+		"FRONTEND_DIST_DIR",
+		str(Path(__file__).resolve().parent.parent / "frontend" / "dist"),
+	)
+)
