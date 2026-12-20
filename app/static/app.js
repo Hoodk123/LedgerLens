@@ -158,7 +158,7 @@ function renderRecentFlags(rows) {
 
 async function loadDashboard() {
 	try {
-		const data = await getJson("/reports/kpis");
+		const data = await getJson("/api/reports/kpis");
 		renderKpis(data.kpis);
 		renderCharts(data);
 		renderRecentFlags(data.recent_flagged_invoices);

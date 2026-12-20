@@ -30,7 +30,7 @@ async function loadReportsPage() {
 	document.querySelector("#vendor-report").innerHTML = '<div class="report-skeleton"></div><div class="report-skeleton"></div><div class="report-skeleton"></div>';
 	document.querySelector("#month-report").innerHTML = '<div class="report-skeleton"></div><div class="report-skeleton"></div><div class="report-skeleton"></div>';
 	try {
-		const response = await fetch("/reports/summary", { headers: { Accept: "application/json" } });
+		const response = await fetch("/api/reports/summary", { headers: { Accept: "application/json" } });
 		if (!response.ok) throw new Error(await reportError(response));
 		const report = await response.json();
 		renderReportRows("vendor-report", report.spend_by_vendor, "vendor");
@@ -48,7 +48,7 @@ async function exportReportCsv(button) {
 	button.disabled = true;
 	errorBanner.hidden = true;
 	try {
-		const response = await fetch("/reports/export.csv");
+		const response = await fetch("/api/reports/export.csv");
 		if (!response.ok) throw new Error(await reportError(response));
 		const downloadUrl = URL.createObjectURL(await response.blob());
 		const downloadLink = document.createElement("a");

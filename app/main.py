@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Query, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -32,6 +32,7 @@ from app.extractor import (
 )
 from app.models import Flag, Invoice, LineItem
 from app.reports import build_dashboard_report
+from app.schemas import DashboardReport, InvoiceOut, ReportSummary
 
 sentry_sdk.init(
 	dsn=SENTRY_DSN,
@@ -54,6 +55,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="LedgerLens", lifespan=lifespan)
+api = APIRouter(prefix="/api")
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
 
@@ -150,42 +152,9 @@ def build_failed_extraction_invoice(error: ExtractionError) -> tuple[Invoice, Fl
 	return invoice, flag
 
 
-def serialize_invoice(invoice: Invoice) -> dict[str, object]:
-	"""Return an invoice and its related records as an API response."""
-	return {
-		"id": invoice.id,
-		"vendor": invoice.vendor,
-		"invoice_number": invoice.invoice_number,
-		"invoice_date": invoice.invoice_date,
-		"subtotal": invoice.subtotal,
-		"tax_amount": invoice.tax_amount,
-		"total": invoice.total,
-		"currency": invoice.currency,
-		"file_path": invoice.file_path,
-		"status": invoice.status,
-		"created_at": invoice.created_at,
-		"line_items": [
-			{
-				"id": item.id,
-				"description": item.description,
-				"quantity": item.quantity,
-				"unit_price": item.unit_price,
-				"line_total": item.line_total,
-			}
-			for item in invoice.line_items
-		],
-		"flags": [
-			{
-				"id": flag.id,
-				"rule": flag.rule,
-				"severity": flag.severity,
-				"reason": flag.reason,
-				"resolved": flag.resolved,
-				"reviewer_note": flag.reviewer_note,
-			}
-			for flag in invoice.flags
-		],
-	}
+def serialize_invoice(invoice: Invoice) -> InvoiceOut:
+	"""Return an invoice and its related records as a typed API response."""
+	return InvoiceOut.model_validate(invoice)
 
 
 def store_invoice_file(contents: bytes, filename: str) -> str:
@@ -226,7 +195,7 @@ def save_invoice(db: Session, invoice: Invoice, history: list[Invoice]) -> Invoi
 	return saved_invoice
 
 
-@app.post(
+@api.post(
 	"/invoices",
 	status_code=status.HTTP_201_CREATED,
 	responses={
@@ -242,7 +211,7 @@ def save_invoice(db: Session, invoice: Invoice, history: list[Invoice]) -> Invoi
 async def upload_invoice(
 	file: Annotated[UploadFile, File()],
 	db: Annotated[Session, Depends(get_db)],
-) -> dict[str, object]:
+) -> InvoiceOut:
 	"""Validate, extract, review, and store an uploaded invoice."""
 	try:
 		contents, mime_type = await read_validated_upload(file)
@@ -288,7 +257,7 @@ async def upload_invoice(
 		raise
 
 
-@app.get(
+@api.get(
 	"/invoices/{invoice_id}/file",
 	responses={404: {"description": "Invoice source file not found."}},
 )
@@ -311,7 +280,7 @@ def get_invoice_file(
 	return FileResponse(file_path, media_type=media_type)
 
 
-@app.get("/invoices")
+@api.get("/invoices")
 def list_invoices(
 	db: Annotated[Session, Depends(get_db)],
 	status_filter: Annotated[
@@ -321,7 +290,7 @@ def list_invoices(
 	vendor: str | None = None,
 	start_date: date | None = None,
 	end_date: date | None = None,
-) -> list[dict[str, object]]:
+) -> list[InvoiceOut]:
 	"""List invoices with optional status, vendor, and date filters."""
 	statement = select(Invoice).options(
 		selectinload(Invoice.line_items), selectinload(Invoice.flags)
@@ -338,11 +307,11 @@ def list_invoices(
 	return [serialize_invoice(invoice) for invoice in invoices]
 
 
-@app.get("/invoices/{invoice_id}", responses={404: {"description": "Invoice not found."}})
+@api.get("/invoices/{invoice_id}", responses={404: {"description": "Invoice not found."}})
 def get_invoice(
 	invoice_id: int,
 	db: Annotated[Session, Depends(get_db)],
-) -> dict[str, object]:
+) -> InvoiceOut:
 	"""Return an invoice with its line items and flags."""
 	invoice = load_invoice(db, invoice_id)
 	if invoice is None:
@@ -350,7 +319,7 @@ def get_invoice(
 	return serialize_invoice(invoice)
 
 
-@app.put(
+@api.put(
 	"/invoices/{invoice_id}",
 	responses={
 		404: {"description": "Invoice not found."},
@@ -362,7 +331,7 @@ def update_invoice(
 	invoice_id: int,
 	correction: InvoiceUpdate,
 	db: Annotated[Session, Depends(get_db)],
-) -> dict[str, object]:
+) -> InvoiceOut:
 	"""Update extracted invoice fields and recalculate anomaly flags."""
 	invoice = load_invoice(db, invoice_id)
 	if invoice is None:
@@ -407,7 +376,7 @@ def update_invoice(
 	return serialize_invoice(updated_invoice)
 
 
-@app.post(
+@api.post(
 	"/invoices/{invoice_id}/review",
 	responses={
 		404: {"description": "Invoice not found."},
@@ -418,7 +387,7 @@ def review_invoice(
 	invoice_id: int,
 	review: ReviewRequest,
 	db: Annotated[Session, Depends(get_db)],
-) -> dict[str, object]:
+) -> InvoiceOut:
 	"""Approve or reject an invoice and resolve its current flags."""
 	invoice = load_invoice(db, invoice_id)
 	if invoice is None:
@@ -439,8 +408,8 @@ def review_invoice(
 	return serialize_invoice(reviewed_invoice)
 
 
-@app.get("/reports/summary")
-def report_summary(db: Annotated[Session, Depends(get_db)]) -> dict[str, object]:
+@api.get("/reports/summary")
+def report_summary(db: Annotated[Session, Depends(get_db)]) -> ReportSummary:
 	"""Summarize invoice spend by vendor and month plus unresolved flag count."""
 	invoices = db.scalars(select(Invoice).where(Invoice.total.is_not(None))).all()
 	vendor_spend: defaultdict[str, Decimal] = defaultdict(Decimal)
@@ -453,7 +422,7 @@ def report_summary(db: Annotated[Session, Depends(get_db)]) -> dict[str, object]
 	flagged_count = db.scalar(
 		select(func.count(Flag.id)).where(Flag.resolved.is_(False))
 	) or 0
-	return {
+	return ReportSummary.model_validate({
 		"spend_by_vendor": [
 			{"vendor": vendor, "total": total}
 			for vendor, total in sorted(vendor_spend.items())
@@ -463,16 +432,16 @@ def report_summary(db: Annotated[Session, Depends(get_db)]) -> dict[str, object]
 			for month, total in sorted(monthly_spend.items())
 		],
 		"flagged_count": flagged_count,
-	}
+	})
 
 
-@app.get("/reports/kpis")
-def report_kpis(db: Annotated[Session, Depends(get_db)]) -> dict[str, object]:
+@api.get("/reports/kpis")
+def report_kpis(db: Annotated[Session, Depends(get_db)]) -> DashboardReport:
 	"""Return dashboard KPIs, chart series, and recent flagged invoices."""
-	return build_dashboard_report(db)
+	return DashboardReport.model_validate(build_dashboard_report(db))
 
 
-@app.get("/reports/export.csv")
+@api.get("/reports/export.csv")
 def export_invoices_csv(db: Annotated[Session, Depends(get_db)]) -> StreamingResponse:
 	"""Export invoice data and flag counts as CSV."""
 	invoices = db.scalars(
@@ -503,3 +472,6 @@ def export_invoices_csv(db: Annotated[Session, Depends(get_db)]) -> StreamingRes
 		media_type="text/csv",
 		headers={"Content-Disposition": "attachment; filename=invoices.csv"},
 	)
+
+
+app.include_router(api)

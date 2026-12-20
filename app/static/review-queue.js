@@ -76,7 +76,7 @@ async function loadReviewQueue() {
 	const body = document.querySelector("#queue-rows");
 	body.innerHTML = Array.from({ length: 3 }, () => '<tr class="loading-row"><td colspan="8"><span class="row-skeleton"></span></td></tr>').join("");
 	try {
-		const response = await fetch("/invoices?status=pending_review", { headers: { Accept: "application/json" } });
+		const response = await fetch("/api/invoices?status=pending_review", { headers: { Accept: "application/json" } });
 		if (!response.ok) throw new Error(await reviewError(response));
 		reviewInvoices = await response.json();
 		renderReviewRows();
@@ -94,7 +94,7 @@ async function submitReviewDecision(button) {
 	actionButtons.forEach((action) => { action.disabled = true; });
 	row.querySelector(".row-error").hidden = true;
 	try {
-		const response = await fetch(`/invoices/${invoiceId}/review`, {
+		const response = await fetch(`/api/invoices/${invoiceId}/review`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json", Accept: "application/json" },
 			body: JSON.stringify({

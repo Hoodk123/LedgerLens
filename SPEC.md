@@ -34,13 +34,13 @@ ledgerlens/
 - Flag: id, invoice_id, rule, severity (low|medium|high), reason (plain language), resolved (bool), reviewer_note
 
 ## Endpoints
-- POST /invoices : upload image/PDF, extract, run anomaly rules, store, return result
-- GET /invoices : list, filter by status/vendor/date
-- GET /invoices/{id} : detail with line items and flags
-- PUT /invoices/{id} : correct extracted fields and line items while pending review; rerun anomaly rules
-- POST /invoices/{id}/review : body {decision: approve|reject, note}
-- GET /reports/summary : spend by vendor and month, flagged count
-- GET /reports/export.csv : CSV export
+- POST /api/invoices : upload image/PDF, extract, run anomaly rules, store, return result
+- GET /api/invoices : list, filter by status/vendor/date
+- GET /api/invoices/{id} : detail with line items and flags
+- PUT /api/invoices/{id} : correct extracted fields and line items while pending review; rerun anomaly rules
+- POST /api/invoices/{id}/review : body {decision: approve|reject, note}
+- GET /api/reports/summary : spend by vendor and month, flagged count
+- GET /api/reports/export.csv : CSV export
 
 ## Extraction
 - Send image as base64 data URL to Fireworks chat completions.
