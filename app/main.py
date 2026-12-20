@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
 from app.anomalies import run_all_rules
-from app.config import INVOICE_FILES_DIR, SENTRY_DSN, SENTRY_ENVIRONMENT
+from app.config import FRONTEND_DIST_DIR, INVOICE_FILES_DIR, SENTRY_DSN, SENTRY_ENVIRONMENT
 from app.db import Base, engine, get_db
 from app.extractor import (
 	ExtractedInvoice,
@@ -63,6 +63,26 @@ app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), na
 def dashboard_page() -> FileResponse:
 	"""Serve the finance dashboard."""
 	return FileResponse(Path(__file__).parent / "static" / "index.html")
+
+
+@app.get("/app", include_in_schema=False)
+@app.get("/app/{asset_path:path}", include_in_schema=False)
+def react_app(asset_path: str = "") -> FileResponse:
+	"""Serve the React app build: real files as-is, every other path gets index.html.
+
+	The React app handles its own routes (e.g. /app/invoices/42) in the browser.
+	"""
+	dist = FRONTEND_DIST_DIR.resolve()
+	index = dist / "index.html"
+	if not index.is_file():
+		raise HTTPException(
+			status_code=404,
+			detail="The React app has not been built. Run `npm run build` in frontend/.",
+		)
+	requested = (dist / asset_path).resolve()
+	if asset_path and requested.is_relative_to(dist) and requested.is_file():
+		return FileResponse(requested)
+	return FileResponse(index)
 
 
 class ReviewRequest(BaseModel):

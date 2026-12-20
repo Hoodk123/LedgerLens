@@ -16,9 +16,10 @@ The project uses one small stack:
 
 - Python and FastAPI for the API
 - SQLite and SQLAlchemy for storage
-- HTML, CSS, and vanilla JavaScript for the interface
+- React, TypeScript, and Vite for the interface (migrating from the original vanilla JavaScript UI)
+- A typed API client generated from the backend's OpenAPI schema
 - Fireworks AI for image and PDF data extraction
-- Pytest for focused backend tests
+- Pytest for backend tests, Vitest and Testing Library for the frontend
 
 The work follows a simple pipeline: validate the upload, extract fields, save the record, run anomaly rules, and send uncertain results to a review queue. Human review remains the final decision.
 
@@ -32,7 +33,9 @@ AI reads invoice documents and converts unstructured information into structured
 
 ## Run locally
 
-Python 3.12 or newer is required.
+Python 3.12+ and Node 24+ are required.
+
+**Backend** (API on `http://127.0.0.1:8000`, old UI at `/`):
 
 ```bash
 uv sync
@@ -40,14 +43,48 @@ set FIREWORKS_API_KEY=your_api_key
 uv run uvicorn app.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000`.
+**Frontend** (React app, in a second terminal):
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173/app/`. Vite reloads instantly on edits and forwards `/api` calls to the backend.
+
+To serve the React app from FastAPI instead, run `npm run build` in `frontend/` and open `http://127.0.0.1:8000/app`.
 
 SQLite data is stored in `ledgerlens.db`. Uploaded files are stored in `app/invoice_files`.
+
+### Migration status
+
+The UI is moving page by page from vanilla JS (`app/static/`, served at `/`) to React + TypeScript (`frontend/`, served at `/app`). Pages not yet migrated link back to the old UI.
+
+| Page | React |
+|---|---|
+| Dashboard | Done |
+| Invoices + upload | Next |
+| Invoice detail | Planned |
+| Review queue | Planned |
+| Reports | Planned |
+
+### Changing the API
+
+The frontend's typed client is generated from the backend. After changing a route or a model in `app/schemas.py`:
+
+```bash
+uv run python scripts/export_openapi.py
+cd frontend && npm run gen:api
+```
+
+A backend test fails if `frontend/openapi.json` is out of date, and `npm run typecheck` shows every UI spot the change affects.
 
 ## Test
 
 ```bash
 uv run pytest
+cd frontend && npm run typecheck && npm test
 ```
 
 ## Deploy on Render
